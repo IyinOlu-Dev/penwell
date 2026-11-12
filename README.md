@@ -52,7 +52,7 @@ A full-stack blogging platform with a FastAPI backend, PostgreSQL database, and 
 
 Requires Python 3.11+ and a PostgreSQL database.
 
-**```bash**
+**bash**
 git clone https://github.com/IyinOlu-Dev/blog.git
 cd blog
 python -m venv venv
