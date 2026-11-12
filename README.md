@@ -4,7 +4,7 @@ A full-stack blogging platform with a FastAPI backend, PostgreSQL database, and 
 
 **Live demo:** [blog-f1vp.onrender.com](https://blog-f1vp.onrender.com) 
 
-**## Features**
+**Features**
 
 - User registration and login with hashed passwords (Argon2) and JWT-based authentication
 - Create, read, update, and delete blog posts
@@ -13,7 +13,7 @@ A full-stack blogging platform with a FastAPI backend, PostgreSQL database, and 
 - Like/unlike posts
 - Paginated post listings (`limit` / `offset` query params, capped at 50 per page)
 
-**## Tech stack**
+**Tech stack**
 
 **Backend**
 - [FastAPI](https://fastapi.tiangolo.com/) — REST API framework
@@ -29,7 +29,7 @@ A full-stack blogging platform with a FastAPI backend, PostgreSQL database, and 
 **Deployment**
 - Hosted on [Render](https://render.com/)
 
-**## API overview**
+**API overview**
 
 | Method | Endpoint | Description | Auth required |
 |--------|----------|-------------|----------------|
@@ -42,13 +42,13 @@ A full-stack blogging platform with a FastAPI backend, PostgreSQL database, and 
 | POST | `/users` | Register a new user | No |
 | POST | `/login` | Log in and receive a JWT | No |
 
-**## Data model**
+**Data model**
 
 - **User** — id, username, email, hashed password, created_at; has many posts
 - **Post** — id, title, content, published flag, created_at, owner (foreign key to User)
 - **Like** — composite key of post_id + user_id, tracks which users liked which posts
 
-**## Running locally**
+**Running locally**
 
 Requires Python 3.11+ and a PostgreSQL database.
 
