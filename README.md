@@ -2,7 +2,7 @@
 
 A full-stack blogging platform with a FastAPI backend, PostgreSQL database, and a vanilla JS/HTML frontend. Users can register, log in, write posts, and like other users' posts.
 
-**Live demo:** [blog-f1vp.onrender.com](https://blog-f1vp.onrender.com) 
+**Live demo:** [penwell.olucodes.com](https://penwell.olucodes.com) 
 
 **Features**
 
