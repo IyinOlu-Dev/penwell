@@ -2,7 +2,7 @@
 
 A full-stack blogging platform with a FastAPI backend, PostgreSQL database, and a vanilla JS/HTML frontend. Users can register, log in, write posts, and like other users' posts.
 
-**Live demo:** [penwell.olucodes.com](https://penwell.olucodes.com) 
+**Live demo:** [penwell.olucodes.com](https://penwell.olucodes.com)
 
 **Features**
 
@@ -27,7 +27,9 @@ A full-stack blogging platform with a FastAPI backend, PostgreSQL database, and 
 - Vanilla HTML, CSS, and JavaScript (no framework) — login/auth page, post feed, single post view, post creation
 
 **Deployment**
-- Hosted on [Render](https://render.com/)
+- Self-hosted on a [Vultr](https://www.vultr.com/) cloud server
+- [Caddy](https://caddyserver.com/) as the HTTPS reverse proxy in front of the FastAPI backend; in production the frontend calls the API under `/api`
+- PostgreSQL runs in a [Docker](https://www.docker.com/) container
 
 **API overview**
 
@@ -52,13 +54,13 @@ A full-stack blogging platform with a FastAPI backend, PostgreSQL database, and 
 
 Requires Python 3.11+ and a PostgreSQL database.
 
-**bash**
-git clone https://github.com/IyinOlu-Dev/blog.git
-cd blog
+```bash
+git clone https://github.com/Iyinolu-dev/penwell.git
+cd penwell
 python -m venv venv
 source venv/bin/activate  # on Windows: venv\Scripts\activate
 pip install -r requirements.txt
-
+```
 
 Create a `.env` file with your database connection details and JWT secret:
 
@@ -67,7 +69,10 @@ DATABASE_URL=postgresql://user:password@localhost:5432/blog_db
 SECRET_KEY=your-secret-key
 ALGORITHM=HS256
 ACCESS_TOKEN_EXPIRE_MINUTES=30
+CORS_ORIGINS=your-frontend-origin
 ```
+
+`CORS_ORIGINS` is a comma-separated list of the frontend origins allowed to call the API. If it isn't set, the API only accepts the production site.
 
 
 
@@ -85,10 +90,10 @@ uvicorn backend.main:app --reload
 
 The API will be available at `http://localhost:8000`. Open `frontend/index.html` in a browser (or serve it with a simple static server) to use the UI.
 
-**## Project structure**
+## Project structure
 
 ```
-blog/
+penwell/
 ├── backend/
 │   ├── main.py        # FastAPI app and route definitions
 │   ├── model.py        # SQLAlchemy models (User, Post, Liked)
