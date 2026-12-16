@@ -20,8 +20,8 @@ class PostResponse(PostCreate):
 class PostHomeResponse(BaseModel):
     id: UUID
     user_id: UUID
-    title:str
-    content: str = Field(exclude=True)
+    title:str = Field(min_length=3, max_length=100)
+    content: str = Field(exclude=True, min_length=10, max_length=50000)
     created_at: datetime
     likes: int = 0
     
@@ -34,8 +34,8 @@ class PostHomeResponse(BaseModel):
     model_config= {"from_attributes": True}
     
 class PostPatch(BaseModel):
-    title: str | None = None
-    content: str | None = None
+    title: str=Field(default=None, min_length=3, max_length=100)
+    content: str =Field (default=None, min_length=10, max_length=50000)
     published: bool |None = None
     
 class PostLikes(BaseModel):

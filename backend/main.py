@@ -164,8 +164,8 @@ async def create_user(post:CreateUser, db: Session = Depends(get_db)):
 
 @app.post("/login")
 async def login(credentials: LoginRequest, db: Session = Depends(get_db)):
-    user = db.query(UserModel).filter(
-        (UserModel.email == credentials.identifier ) |(UserModel.username==credentials.identifier)).first()
+    column = UserModel.email if "@" in credentials.identifier else UserModel.username
+    user = db.query(UserModel).filter(column == credentials.identifier).first()
     
     if not user or not verify_password(credentials.password, user.password):
         raise HTTPException(
