@@ -6,12 +6,16 @@ from uuid import UUID
 
 
 class PostCreate(BaseModel):
-    title :str
-    content: str
+    title :str = Field(min_length=3, max_length=100)
+    content: str = Field(min_length=10, max_length=50000)
     published : bool = False
         
-class PostResponse(PostCreate):
+class PostResponse(BaseModel):
     id:UUID
+    title: str
+    content: str
+    published: bool
+    likes: int = 0
     created_at: datetime
     user_id: UUID
     
@@ -20,8 +24,8 @@ class PostResponse(PostCreate):
 class PostHomeResponse(BaseModel):
     id: UUID
     user_id: UUID
-    title:str = Field(min_length=3, max_length=100)
-    content: str = Field(exclude=True, min_length=10, max_length=50000)
+    title:str 
+    content: str = Field(exclude=True)
     created_at: datetime
     likes: int = 0
     
@@ -36,7 +40,7 @@ class PostHomeResponse(BaseModel):
 class PostPatch(BaseModel):
     title: str=Field(default=None, min_length=3, max_length=100)
     content: str =Field (default=None, min_length=10, max_length=50000)
-    published: bool |None = None
+    published: bool = None
     
 class PostLikes(BaseModel):
     id: UUID
@@ -48,10 +52,10 @@ class PostLikes(BaseModel):
     # -----User Database----#  
     
 class CreateUser(BaseModel):
-    username: str 
+    username: str = Field(min_length=3, max_length=30, pattern=r"^[a-zA-Z0-9_-]+$")
     email: EmailStr
-    password: str
-    
+    password: str = Field(min_length=8, max_length=100)
+
 class UserResponse(BaseModel):
     id: UUID
     username: str 

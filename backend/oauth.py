@@ -18,6 +18,7 @@ ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_MINUTES = 30
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="login")
+optional_scheme = OAuth2PasswordBearer(tokenUrl="login", auto_error=False)
 
 
 def create_access_token(data: dict) -> str:
@@ -53,3 +54,11 @@ def get_current_user(token: str = Depends(oauth2_scheme), db: Session= Depends(g
         raise credentials_exception
     
     return user
+
+def get_optional_user(token: str | None = Depends(optional_scheme), db: Session= Depends(get_db)):
+    if token is None:
+        return None
+    try:
+        return get_current_user(token, db)
+    except HTTPException:
+        return None

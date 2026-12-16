@@ -1,4 +1,5 @@
 import os
+from typing import Literal
 
 from fastapi import FastAPI, Body, Response, status, HTTPException, Depends
 
@@ -6,6 +7,7 @@ from uuid import UUID
 import time
 from sqlalchemy.orm import Session
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 
 from backend.database import Base, engine, get_db
 from backend.model import PostModel, UserModel, LikedModel
@@ -13,7 +15,7 @@ from backend.schema import PostCreate, PostResponse, PostHomeResponse, PostPatch
 from backend.schema import CreateUser, UserResponse, LoginRequest, UserPosts, PostLikes
 from backend.utils import hash_password
 from backend.utils import verify_password
-from backend.oauth import create_access_token, get_current_user
+from backend.oauth import create_access_token, get_current_user, get_optional_user
 
 
 app = FastAPI()
@@ -32,33 +34,44 @@ app.add_middleware(
 )
 
 
+@app.get("/health")
+async def health():
+    return {"status": "ok"}
+
 @app.get("/", response_model= list[PostHomeResponse])
 async def home_page(db: Session = Depends(get_db),
               limit:  int= 10,
               offset: int = 0):
     limit = min(limit, 50)
-    post_query = select(PostModel).filter(PostModel.published==True).offset(offset).limit(limit)
+    post_query = select(PostModel).filter(PostModel.published==True).order_by(PostModel.created_at.desc(), PostModel.id).offset(offset).limit(limit)
     posts = db.scalars(post_query).all()
     return posts
 
 @app.get("/posts", response_model=list[PostResponse])
 async def get_posts(db: Session = Depends(get_db),
                 limit: int = 10,
-                offset: int = 0):
+                offset: int = 0,
+                sort: Literal["newest", "most_liked"] = "most_liked"):
+    limit = min(limit, 50)
+    order= PostModel.likes.desc() if sort == "most_liked" else PostModel.created_at.desc()
+    return(
+        db.query(PostModel)
+        .filter(PostModel.published==True)
+        .order_by(order, PostModel.id)
+        .offset(offset)
+        .limit(limit)
+        .all()
+    )
     
-    posts = db.query(PostModel).filter(PostModel.published==True).offset(offset).limit(limit).all()
-    return posts
+def can_view(post, user):
+    return post.published or (user is not None and post.user_id == user.id)
 
 @app.get("/posts/{id}", response_model=PostResponse)
-async def get_single_post(id: UUID, db: Session = Depends(get_db)):
-    post_query= db.query(PostModel).filter(PostModel.id == id)
-    post = post_query.first()
-
-    if post is None:
-        raise HTTPException(
-            status_code= status.HTTP_404_NOT_FOUND,
-            detail= f"Post with id:'{id}' not found"
-        )
+async def get_single_post(id: UUID, db: Session = Depends(get_db),
+                          current_user: UserModel | None = Depends(get_optional_user)):
+    post = db.query(PostModel).filter(PostModel.id == id).first()
+    if post is None or not can_view(post, current_user):
+        raise HTTPException(status_code=404, detail="Post not found")
     return post
 
 @app.post("/posts", status_code=status.HTTP_201_CREATED)
@@ -125,7 +138,7 @@ async def like_post(id:UUID,
     post_query = db.query(PostModel).filter(PostModel.id == id)
     post = post_query.first()
 
-    if post is None:
+    if post is None or not can_view(post, current_user):
         raise HTTPException (
             status_code = status.HTTP_404_NOT_FOUND,
             detail= f"Post with id {id} not found"
@@ -158,7 +171,14 @@ async def create_user(post:CreateUser, db: Session = Depends(get_db)):
     # post.password = hash_password(post.password)
     # new_user = UserModel(**post.model_dump()) 
     db.add(new_user)
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Username or email already exists"
+        )
     db.refresh(new_user)
     return (new_user)
 

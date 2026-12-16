@@ -11,8 +11,8 @@ class PostModel(Base):
     __tablename__ = "post_table"
     
     id: Mapped[UUID] = mapped_column(primary_key=True, index= True, default=uuid.uuid4)
-    title: Mapped[str | None] = mapped_column(nullable=False, min_length=3, max_length=100)
-    content: Mapped[str | None] = mapped_column(nullable=False, min_length=10, max_length=50000)
+    title: Mapped[str | None] = mapped_column(nullable=False)
+    content: Mapped[str | None] = mapped_column(nullable=False)
     published: Mapped[bool | None] = mapped_column(server_default=text("false"), default=False)
     likes: Mapped[int] = mapped_column(server_default=text("0"), default = 0)
     created_at: Mapped[datetime] = mapped_column(server_default=text("now()"))
@@ -22,10 +22,10 @@ class PostModel(Base):
 class UserModel(Base):
     __tablename__ = "user_table"
     
-    id: Mapped[UUID] =  mapped_column(primary_key= True, index=True, default=uuid.uuid4, unique= True, nullable=False, min_length=3, max_length=30, pattern= r"^[a-zA-Z0-9_-]+$")
+    id: Mapped[UUID] =  mapped_column(primary_key= True, index=True, default=uuid.uuid4, unique= True, nullable=False)
     username: Mapped[str | None] = mapped_column(unique=True)
     email: Mapped[str | None] = mapped_column( unique= True)
-    password: Mapped[str] = mapped_column(nullable=False, min_length=8 ,max_length= 100)
+    password: Mapped[str] = mapped_column(nullable=False)
     created_at: Mapped[datetime] = mapped_column(server_default=text("now()"))
     posts: Mapped[list["PostModel"]] = relationship("PostModel", back_populates="owner")
     
