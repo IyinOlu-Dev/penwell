@@ -1,0 +1,8 @@
+-r ../requirements.txt
+pytest
+pytest-timeout
+pytest-json-report
+hypothesis
+httpx
+numpy
+scipy
