@@ -2,87 +2,72 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Penwell - Authenticate</title>
-    <script src="https://cdn.tailwindcss.com"></script>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Sign in - Penwell</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500..800&family=Inter:wght@400;500;600&family=Newsreader:opsz,wght@6..72,400;6..72,500&display=swap">
+    <link rel="stylesheet" href="style.css">
+    <script src="app.js" defer></script>
+    <script src="auth.js" defer></script>
 </head>
-<body class="bg-gray-100 min-h-screen font-sans flex flex-col">
+<body>
+    <noscript><p class="notice error">Penwell needs JavaScript to work. Please turn it on.</p></noscript>
+    <main class="auth">
+        <section class="auth-brand">
+            <a class="brand" href="index.html"><svg width="26" height="26" viewBox="0 0 26 26" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M13 2 L21 12 L13 24 L5 12 Z"/><circle cx="13" cy="13" r="2.4" fill="#6F86FF" stroke="none"/><path d="M13 15.5 V24"/></svg>Penwell</a>
+            <div>
+                <p class="slogan">Write it down. Publish when it’s ready.</p>
+                <ul>
+                    <li>Drafts stay private until you publish them</li>
+                    <li>Edit or unpublish a post any time</li>
+                    <li>Like what other people write</li>
+                </ul>
+            </div>
+            <small>Self-hosted and open source</small>
+        </section>
 
-    <nav class="bg-blue-600 text-white shadow-md w-full">
-        <div class="max-w-6xl mx-auto px-4 py-3">
-            <a href="index.html" class="text-2xl font-bold tracking-tight">FastAPI Social</a>
-        </div>
-    </nav>
-
-    <main class="flex-grow flex items-center justify-center p-4">
-        <div class="bg-white p-8 rounded-lg shadow-md max-w-md w-full">
-            <h2 id="auth-title" class="text-2xl font-bold mb-6 text-gray-800 text-center">Login</h2>
-            
-            <div id="alert-box" class="hidden mb-4 p-3 rounded text-sm text-center font-semibold"></div>
-
-            <form id="auth-form" onsubmit="handleAuthSubmit(event)">
-                <div id="username-group" class="mb-4 hidden">
-                    <label class="block text-gray-700 font-medium mb-1">Username</label>
-                    <input type="text" id="auth-username" class="w-full border rounded p-2 focus:outline-none focus:ring-2 focus:ring-blue-500">
+        <section class="auth-form">
+            <div>
+                <div class="switcher" role="group" aria-label="Choose a form">
+                    <button type="button" id="to-sign-in" aria-pressed="true">Sign in</button>
+                    <button type="button" id="to-register" aria-pressed="false">Create account</button>
                 </div>
-                
-                <div class="mb-4">
-                    <label id="identifier-label" class="block text-gray-700 font-medium mb-1">Username or Email</label>
-                    <input type="text" id="auth-identifier" required class="w-full border rounded p-2 focus:outline-none focus:ring-2 focus:ring-blue-500">
-                </div>
-                
-                <div class="mb-6">
-                    <label class="block text-gray-700 font-medium mb-1">Password</label>
-                    <input type="password" id="auth-password" required class="w-full border rounded p-2 focus:outline-none focus:ring-2 focus:ring-blue-500">
-                </div>
-                
-                <button type="submit" id="auth-submit-btn" class="w-full bg-blue-600 text-white p-2 rounded font-semibold hover:bg-blue-700 transition">
-                    Sign In
-                </button>
-            </form>
+                <h1 id="heading">Welcome back</h1>
+                <p id="subheading" class="sub">Sign in to write, edit your drafts and like posts.</p>
+                <div id="alert"></div>
 
-            <p class="mt-6 text-center text-sm text-gray-600">
-                <span id="auth-toggle-text">Don't have an account?</span> 
-                <button onclick="toggleAuthMode()" class="text-blue-600 underline font-medium ml-1">Switch here</button>
-            </p>
-        </div>
+                <form id="auth-form">
+                    <div id="register-fields" class="field-group" hidden>
+                        <div class="field">
+                            <label for="username">Username</label>
+                            <input id="username" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="e.g. rhea_writes" required minlength="3" maxlength="30" pattern="[A-Za-z0-9_\-]+" title="Letters, numbers, - and _ only" disabled>
+                            <small>Letters, numbers, - and _ only. Shown on everything you publish.</small>
+                        </div>
+                        <div class="field">
+                            <label for="email">Email</label>
+                            <input id="email" type="email" autocomplete="email" placeholder="you@example.com" required disabled>
+                        </div>
+                    </div>
+                    <div id="sign-in-fields" class="field-group">
+                        <div class="field">
+                            <label for="identifier">Username or email</label>
+                            <input id="identifier" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" required>
+                        </div>
+                    </div>
+                    <div class="field">
+                        <label for="password">Password</label>
+                        <div class="password">
+                            <input id="password" type="password" autocomplete="current-password" required>
+                            <button type="button" id="show-password" aria-label="Show password">Show</button>
+                        </div>
+                        <small id="password-hint" hidden>At least 8 characters.</small>
+                    </div>
+                    <button type="submit" id="submit" class="btn primary">Sign in</button>
+                </form>
+                <p class="switch-line"><span id="switch-text">New to Penwell?</span> <button type="button" id="switch">Create an account</button></p>
+            </div>
+        </section>
     </main>
-
-    <script src="app.js"></script>
-    <script>
-        // Track visual orientation state of form
-        let isLoginMode = true;
-        
-        function toggleAuthMode() {
-            isLoginMode = !isLoginMode;
-            const title = document.getElementById('auth-title');
-            const submitBtn = document.getElementById('auth-submit-btn');
-            const toggleText = document.getElementById('auth-toggle-text');
-            const usernameGroup = document.getElementById('username-group');
-            const usernameInput = document.getElementById('auth-username');
-            const idLabel = document.getElementById('identifier-label');
-
-            if (isLoginMode) {
-                title.textContent = "Login";
-                submitBtn.textContent = "Sign In";
-                toggleText.textContent = "Don't have an account?";
-                idLabel.textContent = "Username or Email";
-                usernameGroup.classList.add('hidden');
-                usernameInput.removeAttribute('required');
-            } else {
-                title.textContent = "Create Account";
-                submitBtn.textContent = "Sign Up";
-                toggleText.textContent = "Already have an account?";
-                idLabel.textContent = "Email Address";
-                usernameGroup.classList.remove('hidden');
-                usernameInput.setAttribute('required', 'true');
-            }
-        }
-
-        async function handleAuthSubmit(e) {
-            e.preventDefault();
-            await processAuthentication(isLoginMode);
-        }
-    </script>
 </body>
 </html>

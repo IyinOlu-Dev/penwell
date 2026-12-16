@@ -1,267 +1,211 @@
-// Change this variable if your backend host/port changes
-const API_BASE_URL = 
-  location.hostname === 'localhost' || location.hostname === '127.0.0.1'
-    ? 'http://127.0.0.1:8000'
-    : '/api';;
+// Shared by every page: API calls, sign-in state, safe HTML and the header.
 
-// Auto-run layout navigation sync on every page load
-document.addEventListener("DOMContentLoaded", syncNavbarView);
+// Change this if your local backend runs on another port
+const API_BASE_URL =
+    location.hostname === 'localhost' || location.hostname === '127.0.0.1'
+        ? 'http://127.0.0.1:8000'
+        : '/api';
 
-function getAuthToken() {
-    return localStorage.getItem('access_token') || null;
+const TOKEN_KEY = 'access_token';
+
+/* ---------- Safe HTML ----------
+   html`...` escapes every inserted value, unless it was also made with html`...` */
+class SafeHtml {
+    constructor(text) { this.text = text; }
+    toString() { return this.text; }
 }
 
-// Global alert system
-function displayAlert(message, isSuccess = false) {
-    const alertBox = document.getElementById('alert-box');
-    if (!alertBox) return;
-    
-    alertBox.textContent = message;
-    alertBox.className = isSuccess 
-        ? "bg-green-100 text-green-800 p-4 rounded text-center font-semibold mb-4 block" 
-        : "bg-red-100 text-red-800 p-4 rounded text-center font-semibold mb-4 block";
+function escapeHtml(value) {
+    return String(value)
+        .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;').replace(/'/g, '&#039;');
 }
 
-// Sync global navigation across layouts
-function syncNavbarView() {
-    const navLinks = document.getElementById('nav-links');
-    const createBtn = document.getElementById('create-post-btn');
-    const token = getAuthToken();
+function toHtml(value) {
+    if (value === null || value === undefined || value === false) return '';
+    if (value instanceof SafeHtml) return value.text;
+    if (Array.isArray(value)) return value.map(toHtml).join('');
+    return escapeHtml(value);
+}
 
-    if (!navLinks) return;
+function html(strings, ...values) {
+    return new SafeHtml(strings.reduce((out, part, i) => out + toHtml(values[i - 1]) + part));
+}
 
-    if (token) {
-        if (createBtn) createBtn.classList.remove('hidden');
-        navLinks.innerHTML = `
-            <a href="index.html" class="hover:underline">Home</a>
-            <button onclick="terminateSession()" class="bg-red-500 px-3 py-1 rounded text-sm hover:bg-red-700 transition font-medium">Logout</button>
-        `;
-    } else {
-        if (createBtn) createBtn.classList.add('hidden');
-        navLinks.innerHTML = `
-            <a href="index.html" class="hover:underline mr-2">Home</a>
-            <a href="auth.html" class="bg-blue-800 px-3 py-1 rounded text-sm hover:bg-blue-900 transition font-medium">Login</a>
-        `;
+const $ = (id) => document.getElementById(id);
+
+/* ---------- Icons ---------- */
+const svg = (size, box, body) => new SafeHtml(
+    `<svg width="${size}" height="${size}" viewBox="0 0 ${box} ${box}" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`);
+
+const ICONS = {
+    logo: (size = 26) => svg(size, 26, '<path d="M13 2 L21 12 L13 24 L5 12 Z" stroke-width="2"/><circle cx="13" cy="13" r="2.4" fill="#2747F5" stroke="none"/><path d="M13 15.5 V24" stroke-width="2"/>'),
+    pen: svg(16, 16, '<path d="M2.5 13.5 L3.2 10.4 L10.8 2.8 a1.4 1.4 0 0 1 2 0 l0.4 0.4 a1.4 1.4 0 0 1 0 2 L5.6 12.8 Z"/>'),
+    down: svg(12, 12, '<path d="M3 4.5 L6 7.5 L9 4.5"/>'),
+    close: svg(14, 14, '<path d="M3 3 L11 11 M11 3 L3 11"/>'),
+    back: svg(16, 16, '<path d="M13 8 H3 M7 4 L3 8 L7 12"/>'),
+    forward: svg(16, 16, '<path d="M3 8 H13 M9 4 L13 8 L9 12"/>'),
+    link: svg(16, 16, '<path d="M6.5 9.5 L9.5 6.5 M7 4.5 L8.5 3 a2.5 2.5 0 0 1 3.5 3.5 L10.5 8 M9 11.5 L7.5 13 a2.5 2.5 0 0 1 -3.5 -3.5 L5.5 8"/>'),
+    bin: svg(16, 16, '<path d="M3 4.5 H13 M6.5 4.5 V3 H9.5 V4.5 M4.5 4.5 L5.2 13 H10.8 L11.5 4.5"/>'),
+    // Filled by CSS when the button is pressed
+    heart: new SafeHtml('<svg width="20" height="20" viewBox="0 0 20 20" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M10 16.5 C5 13 2.5 10.4 2.5 7.4 C2.5 5.2 4.2 3.5 6.3 3.5 C7.8 3.5 9.2 4.4 10 5.7 C10.8 4.4 12.2 3.5 13.7 3.5 C15.8 3.5 17.5 5.2 17.5 7.4 C17.5 10.4 15 13 10 16.5 Z"/></svg>'),
+};
+
+/* ---------- Sign-in state ---------- */
+// The user's id, read from the token. The server still checks the token on every request.
+function getUserId() {
+    const token = localStorage.getItem(TOKEN_KEY);
+    if (!token) return null;
+    try {
+        return JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))).sub || null;
+    } catch {
+        localStorage.removeItem(TOKEN_KEY);
+        return null;
     }
 }
 
-// Terminate session
-function terminateSession() {
-    localStorage.removeItem('access_token');
-    window.location.href = 'index.html';
+function signInUrl(mode) {
+    const here = (location.pathname.split('/').pop() || 'index.html') + location.search;
+    return `auth.html?next=${encodeURIComponent(here)}${mode ? `&mode=${mode}` : ''}`;
 }
 
-// Handle Login and Account Creation requests
-async function processAuthentication(isLoginMode) {
-    const identifier = document.getElementById('auth-identifier').value;
-    const password = document.getElementById('auth-password').value;
-    const username = document.getElementById('auth-username').value;
+function signOut() {
+    localStorage.removeItem(TOKEN_KEY);
+    location.href = 'index.html';
+}
 
-    try {
-        if (isLoginMode) {
-            // Target: @app.post("/login")
-            const response = await fetch(`${API_BASE_URL}/login`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ identifier, password })
-            });
-            const data = await response.json();
-            if (!response.ok) throw new Error(data.detail || "Invalid login credentials.");
+// Runs when the server says the sign-in has expired. Pages can replace it.
+let onSessionEnd = () => location.reload();
 
-            localStorage.setItem('access_token', data.access_token);
-            displayAlert("Success! Redirecting dashboard...", true);
-            setTimeout(() => { window.location.href = 'index.html'; }, 1000);
-        } else {
-            // Target: @app.post("/new_user")
-            const response = await fetch(`${API_BASE_URL}/new_user`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ username, email: identifier, password })
-            });
-            const data = await response.json();
-            if (!response.ok) throw new Error(data.detail || "Registration encountered an issue.");
-
-            displayAlert("Account created successfully! Switching to Login...", true);
-            setTimeout(() => { toggleAuthMode(); }, 1500);
-        }
-    } catch (error) {
-        displayAlert(error.message);
+/* ---------- API ---------- */
+class ApiError extends Error {
+    constructor(message, status) {
+        super(message);
+        this.status = status;
     }
 }
 
-// Fetch home snippets from root endpoint
-async function loadFeed() {
-    const container = document.getElementById('feed-container');
-    if (!container) return;
+function errorMessage(data, status) {
+    if (status === 429) return 'Too many attempts. Wait a minute and try again.';
+    const detail = data && data.detail;
+    if (Array.isArray(detail) && detail.length) {
+        // Validation errors: { loc: ["body", "password"], msg: "..." }
+        const field = String(detail[0].loc?.at(-1) ?? '');
+        return field ? `${field[0].toUpperCase()}${field.slice(1)}: ${detail[0].msg}` : detail[0].msg;
+    }
+    if (typeof detail === 'string') return detail;
+    return 'Something went wrong on the server. Please try again.';
+}
 
+// Returns { data, headers }, or throws an ApiError with a readable message
+async function api(path, { method = 'GET', body } = {}) {
+    const token = localStorage.getItem(TOKEN_KEY);
+    const headers = {};
+    if (body !== undefined) headers['Content-Type'] = 'application/json';
+    if (token) headers.Authorization = `Bearer ${token}`;
+
+    let response;
     try {
-        // Target: @app.get("/")
-        const response = await fetch(`${API_BASE_URL}/?limit=50`);
-        if (!response.ok) throw new Error("Could not download home stream data.");
-        const posts = await response.json();
+        response = await fetch(API_BASE_URL + path, {
+            method, headers, body: body === undefined ? undefined : JSON.stringify(body),
+        });
+    } catch {
+        throw new ApiError("Can't reach the server. Check your connection and try again.", 0);
+    }
 
-        if (posts.length === 0) {
-            container.innerHTML = `<p class="text-gray-500 text-center py-8 bg-white rounded shadow-sm">No snippet updates live yet.</p>`;
-            return;
+    const data = await response.json().catch(() => null);   // a 204 or a proxy error has no JSON
+    if (!response.ok) {
+        if (response.status === 401 && token && path !== '/login') {
+            // Don't remove a newer token saved by another tab
+            if (localStorage.getItem(TOKEN_KEY) === token) localStorage.removeItem(TOKEN_KEY);
+            onSessionEnd();
         }
+        throw new ApiError(errorMessage(data, response.status), response.status);
+    }
+    return { data, headers: response.headers };
+}
 
-        container.innerHTML = posts.map(post => `
-            <div class="bg-white p-5 rounded-lg shadow-sm border border-gray-200">
-                <h3 class="text-xl font-bold text-gray-900">
-                    <a href="post.html?id=${post.id}" class="hover:underline hover:text-blue-700 transition">${escapeString(post.title)}</a>
-                </h3>
-                <p class="text-gray-600 mt-2 italic text-sm">Snippet: ${escapeString(post.snippet || "Empty text post body...")}</p>
-                <div class="mt-4 flex justify-between items-center text-xs text-gray-500">
-                    <span>Published: ${new Date(post.created_at).toLocaleDateString()}</span>
-                    <div class="flex space-x-2">
-                        <button onclick="handleLikeToggle('${post.id}')" class="bg-blue-50 text-blue-600 px-3 py-1 rounded border border-blue-200 hover:bg-blue-100 transition font-semibold">
-                            ❤️ Like / Unlike
-                        </button>
-                        <button onclick="handlePostDeletion('${post.id}')" class="bg-red-50 text-red-600 px-3 py-1 rounded border border-red-200 hover:bg-red-100 transition font-semibold">
-                            🗑️ Delete
-                        </button>
-                    </div>
-                </div>
+const postPath = (id) => `/posts/${encodeURIComponent(id)}`;
+
+// The API switches a like on or off, so read the post back to get the true state
+async function toggleLike(id) {
+    await api(`/post/${encodeURIComponent(id)}/like`, { method: 'POST' });
+    const { data } = await api(postPath(id));
+    return { likes: data.likes, liked_by_me: data.liked_by_me };
+}
+
+/* ---------- Shared pieces ---------- */
+const initial = (name) => (name || '?')[0].toUpperCase();
+const readTime = (post) => `${post.read_minutes} min read`;
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+
+function formatDate(value, options = { month: 'short', day: 'numeric', year: 'numeric' }) {
+    return new Date(value).toLocaleDateString('en-US', options);
+}
+
+function notice(kind, text, extra) {
+    return html`<div class="notice ${kind}" role="${kind === 'error' ? 'alert' : 'status'}"><span class="text">${text}</span>${extra}</div>`;
+}
+
+function confirmDelete(text) {
+    return html`
+        <div class="notice error" role="alertdialog" aria-label="Confirm delete">
+            <span class="text">${text}</span>
+            <button type="button" class="btn small" data-action="keep">Keep it</button>
+            <button type="button" class="btn small danger-solid" data-action="delete">Delete</button>
+        </div>`;
+}
+
+/* ---------- Header ---------- */
+function renderHeader(user) {
+    const header = document.querySelector('.site-header[data-page]');
+    if (!header) return;
+    const page = header.dataset.page;
+    const signedIn = !!getUserId();
+    const link = (href, name, text) =>
+        html`<a href="${href}" ${page === name ? html`aria-current="page"` : ''}>${text}</a>`;
+
+    header.innerHTML = html`
+        <nav class="wrap site-nav" aria-label="Main">
+            <a class="brand" href="index.html">${ICONS.logo()}Penwell</a>
+            <div class="nav-links">
+                ${link('index.html', 'feed', 'Feed')}
+                ${signedIn && link('posts.html', 'desk', 'Your posts')}
             </div>
-        `).join('');
-    } catch (error) {
-        container.innerHTML = `<p class="text-red-500 text-center py-4 bg-white rounded shadow-sm">${error.message}</p>`;
-    }
-}
-
-// Fetch and render a single post's full detail
-async function loadPostDetail() {
-    const container = document.getElementById('post-detail-container');
-    if (!container) return;
-
-    const params = new URLSearchParams(window.location.search);
-    const id = params.get('id');
-
-    if (!id) {
-        container.innerHTML = `<p class="text-red-500 text-center py-8 bg-white rounded shadow-sm">No post id was provided.</p>`;
-        return;
-    }
-
-    try {
-        // Target: @app.get("/posts/{id}")
-        const response = await fetch(`${API_BASE_URL}/posts/${id}`);
-        if (response.status === 404) throw new Error("This post could not be found.");
-        if (!response.ok) throw new Error("Could not load this post.");
-        const post = await response.json();
-
-        container.innerHTML = `
-            <div class="bg-white p-6 rounded-lg shadow-sm border border-gray-200">
-                <h2 class="text-2xl font-bold text-gray-900">${escapeString(post.title)}</h2>
-                <div class="mt-1 mb-4 text-xs text-gray-500">Published: ${new Date(post.created_at).toLocaleDateString()}</div>
-                <p class="text-gray-700 whitespace-pre-wrap leading-relaxed">${escapeString(post.content)}</p>
-                <div class="mt-6 flex justify-between items-center border-t pt-4">
-                    <a href="index.html" class="text-blue-600 hover:underline text-sm font-medium">&larr; Back to feed</a>
-                    <div class="flex space-x-2">
-                        <button onclick="handleLikeToggle('${post.id}')" class="bg-blue-50 text-blue-600 px-3 py-1 rounded border border-blue-200 hover:bg-blue-100 transition font-semibold">
-                            ❤️ Like / Unlike
-                        </button>
-                        <button onclick="handlePostDeletion('${post.id}')" class="bg-red-50 text-red-600 px-3 py-1 rounded border border-red-200 hover:bg-red-100 transition font-semibold">
-                            🗑️ Delete
-                        </button>
-                    </div>
-                </div>
+            <div class="nav-actions">
+                ${signedIn ? html`
+                    <a class="btn primary" href="create-post.html">${ICONS.pen}Write</a>
+                    <details class="account">
+                        <summary aria-label="Account menu"><span class="avatar">${user ? initial(user.username) : ''}</span>${ICONS.down}</summary>
+                        <div class="account-menu">
+                            ${user && html`<p>Signed in as <strong>${user.username}</strong></p>`}
+                            <a href="posts.html">Your posts</a>
+                            <button type="button" data-action="sign-out">Sign out</button>
+                        </div>
+                    </details>` : html`
+                    <a class="btn plain" href="${signInUrl()}">Sign in</a>
+                    <a class="btn dark" href="${signInUrl('register')}">Start writing</a>`}
             </div>
-        `;
-    } catch (error) {
-        container.innerHTML = `<p class="text-red-500 text-center py-8 bg-white rounded shadow-sm">${error.message}</p>`;
-    }
+        </nav>`;
 }
 
-// Create a new post
-async function handleCreatePost(e) {
-    e.preventDefault();
-    const token = getAuthToken();
-    if (!token) return;
-
-    const title = document.getElementById('post-title').value;
-    const content = document.getElementById('post-content').value;
-    const published = document.getElementById('post-published').checked;
-
-    try {
-        // Target: @app.post("/posts")
-        const response = await fetch(`${API_BASE_URL}/posts`, {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-                'Authorization': `Bearer ${token}`
-            },
-            body: JSON.stringify({ title, content, published })
-        });
-        
-        const data = await response.json();
-        if (!response.ok) throw new Error(data.detail || "Failed to create entry.");
-
-        displayAlert("Post published successfully!", true);
-        setTimeout(() => { window.location.href = 'index.html'; }, 1000);
-    } catch (error) {
-        displayAlert(error.message);
+document.addEventListener('click', (e) => {
+    if (e.target.closest('[data-action="sign-out"]')) return signOut();
+    const menu = document.querySelector('.account[open]');
+    if (menu && !menu.contains(e.target)) menu.open = false;
+});
+document.addEventListener('keydown', (e) => {
+    const menu = document.querySelector('.account[open]');
+    if (e.key === 'Escape' && menu) {
+        menu.open = false;
+        menu.querySelector('summary').focus();
     }
-}
+});
 
-// Delete selected post
-async function handlePostDeletion(id) {
-    const token = getAuthToken();
-    if (!token) {
-        alert("Please login first to manage posts!");
-        return;
-    }
+// The signed-in user, or null. Pages with a header or a welcome message wait for this.
+const currentUser = getUserId() && document.querySelector('.site-header[data-page]')
+    ? api('/user/me').then(({ data }) => data, () => null)
+    : Promise.resolve(null);
 
-    if (!confirm("Are you sure you want to drop this post?")) return;
-
-    try {
-        // Target: @app.delete("/posts/{id}")
-        const response = await fetch(`${API_BASE_URL}/posts/${id}`, {
-            method: 'DELETE',
-            headers: { 'Authorization': `Bearer ${token}` }
-        });
-
-        if (response.status === 403) throw new Error("Unauthorized action. You do not own this post.");
-        if (!response.ok) throw new Error("Could not process post removal.");
-
-        if (document.getElementById('post-detail-container')) {
-            window.location.href = 'index.html';
-        } else {
-            loadFeed();
-        }
-    } catch (error) {
-        alert(error.message);
-    }
-}
-
-// Like/Unlike dynamic switch
-async function handleLikeToggle(id) {
-    const token = getAuthToken();
-    if (!token) {
-        alert("Please login first to interact with posts!");
-        return;
-    }
-
-    try {
-        // Target: @app.post("/post/{id}/like")
-        const response = await fetch(`${API_BASE_URL}/post/${id}/like`, {
-            method: 'POST',
-            headers: { 'Authorization': `Bearer ${token}` }
-        });
-        const data = await response.json();
-        alert(data.detail);
-
-        if (document.getElementById('post-detail-container')) {
-            loadPostDetail();
-        } else {
-            loadFeed();
-        }
-    } catch (error) {
-        alert("Error interacting with like module.");
-    }
-}
-
-// XSS Prevention sanitizer
-function escapeString(str) {
-    if (!str) return '';
-    return str.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#039;");
-}
+renderHeader(null);
+currentUser.then((user) => user && renderHeader(user));

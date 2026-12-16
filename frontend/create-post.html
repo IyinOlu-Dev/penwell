@@ -2,55 +2,56 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Penwell - Create Post</title>
-    <script src="https://cdn.tailwindcss.com"></script>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>New post - Penwell</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500..800&family=Inter:wght@400;500;600&family=Newsreader:opsz,wght@6..72,400;6..72,500&display=swap">
+    <link rel="stylesheet" href="style.css">
+    <script src="app.js" defer></script>
+    <script src="editor.js" defer></script>
 </head>
-<body class="bg-gray-100 min-h-screen font-sans">
-
-    <nav class="bg-blue-600 text-white shadow-md">
-        <div class="max-w-6xl mx-auto px-4 py-3 flex justify-between items-center">
-            <a href="index.html" class="text-2xl font-bold tracking-tight">FastAPI Social</a>
-            <div id="nav-links" class="space-x-4">
-                </div>
+<body>
+    <noscript><p class="notice error">Penwell needs JavaScript to work. Please turn it on.</p></noscript>
+    <header class="site-header">
+        <div class="wrap editor-bar">
+            <a class="back" href="posts.html"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 8 H3 M7 4 L3 8 L7 12"/></svg>Your posts</a>
+            <span id="save-status" class="save-status" role="status"></span>
+            <button type="button" id="save" class="btn primary" disabled>Save draft</button>
         </div>
-    </nav>
+    </header>
 
-    <main class="max-w-2xl mx-auto p-4 mt-8">
-        <div class="bg-white p-6 rounded-lg shadow-md">
-            <h2 class="text-xl font-bold mb-4 text-gray-800">Draft a New Entry</h2>
-            
-            <div id="alert-box" class="hidden mb-4 p-3 rounded text-sm text-center font-semibold"></div>
+    <main class="editor">
+        <div id="message"></div>
+        <p id="loading" class="loading" role="status">Loading…</p>
+        <div id="editor" hidden>
+            <div class="field-head">
+                <label class="eyebrow" for="post-title">Title</label>
+                <span id="title-count"></span>
+            </div>
+            <textarea id="post-title" rows="1" placeholder="Give it a title"></textarea>
 
-            <form onsubmit="handleCreatePost(event)">
-                <div class="mb-4">
-                    <label class="block text-gray-700 font-medium mb-1">Title</label>
-                    <input type="text" id="post-title" required class="w-full border rounded p-2 focus:outline-none focus:ring-2 focus:ring-blue-500">
+            <fieldset class="visibility">
+                <legend class="eyebrow">Who can see it</legend>
+                <div>
+                    <label><input type="radio" name="visibility" id="draft" checked><span><strong>Draft</strong>Only you can see it</span></label>
+                    <label><input type="radio" name="visibility" id="published"><span><strong>Published</strong>Shows in the feed for everyone</span></label>
                 </div>
-                <div class="mb-4">
-                    <label class="block text-gray-700 font-medium mb-1">Content Body</label>
-                    <textarea id="post-content" rows="6" required class="w-full border rounded p-2 focus:outline-none focus:ring-2 focus:ring-blue-500"></textarea>
-                </div>
-                <div class="mb-6 flex items-center">
-                    <input type="checkbox" id="post-published" class="mr-2 h-4 w-4 rounded text-blue-600 border-gray-300 focus:ring-blue-500">
-                    <label for="post-published" class="text-gray-700 font-medium select-none">Publish immediately</label>
-                </div>
-                <div class="flex justify-end space-x-2">
-                    <a href="index.html" class="bg-gray-400 text-white px-4 py-2 rounded hover:bg-gray-500 transition">Cancel</a>
-                    <button type="submit" class="bg-blue-600 text-white px-4 py-2 rounded hover:bg-blue-700 transition">Publish Post</button>
-                </div>
-            </form>
+            </fieldset>
+            <hr>
+
+            <div class="field-head">
+                <label class="eyebrow" for="post-content">Post</label>
+                <span>Plain text. Line breaks are kept.</span>
+            </div>
+            <textarea id="post-content" rows="14" placeholder="Start writing…"></textarea>
+
+            <div class="editor-foot">
+                <span id="content-note" class="spacer"></span>
+                <button type="button" id="ask-delete" class="btn plain danger" hidden>Delete post</button>
+            </div>
+            <div id="confirm"></div>
         </div>
     </main>
-
-    <script src="app.js"></script>
-    <script>
-        // Route protection mechanism
-        document.addEventListener("DOMContentLoaded", () => {
-            if (!localStorage.getItem('access_token')) {
-                window.location.href = 'auth.html';
-            }
-        });
-    </script>
 </body>
 </html>

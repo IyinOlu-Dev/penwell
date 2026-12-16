@@ -2,39 +2,32 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Penwell - Home</title>
-    <script src="https://cdn.tailwindcss.com"></script>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Penwell</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500..800&family=Inter:wght@400;500;600&family=Newsreader:opsz,wght@6..72,400;6..72,500&display=swap">
+    <link rel="stylesheet" href="style.css">
+    <script src="app.js" defer></script>
+    <script src="feed.js" defer></script>
 </head>
-<body class="bg-gray-100 min-h-screen font-sans">
+<body>
+    <noscript><p class="notice error">Penwell needs JavaScript to work. Please turn it on.</p></noscript>
+    <a class="skip" href="#main">Skip to content</a>
+    <header class="site-header" data-page="feed"></header>
 
-    <nav class="bg-blue-600 text-white shadow-md">
-        <div class="max-w-6xl mx-auto px-4 py-3 flex justify-between items-center">
-            <a href="index.html" class="text-2xl font-bold tracking-tight">Penwell</a>
-            <div id="nav-links" class="space-x-4 flex items-center">
-                </div>
-        </div>
-    </nav>
-
-    <main class="max-w-4xl mx-auto p-4 mt-6">
-        <div id="alert-box" class="hidden mb-4 p-4 rounded text-center font-semibold"></div>
-
-        <div class="flex justify-between items-center mb-6">
-            <h2 class="text-2xl font-bold text-gray-800">Latest Snippets</h2>
-            <a id="create-post-btn" href="create-post.html" class="hidden bg-green-600 text-white px-4 py-2 rounded font-medium hover:bg-green-700 transition">
-                + New Post
-            </a>
-        </div>
-
-        <div id="feed-container" class="grid gap-4">
-            <p class="text-gray-500 text-center py-6">Loading posts...</p>
-        </div>
+    <main id="main" class="wrap feed-layout">
+        <section class="feed-main" aria-labelledby="feed-title">
+            <p class="eyebrow accent">Published on Penwell</p>
+            <h1 id="feed-title" class="page-title">Latest writing</h1>
+            <p class="lede">New posts from everyone here, newest first. Drafts stay private until their writer publishes them.</p>
+            <div id="prompt"></div>
+            <div id="feed"><p class="loading" role="status">Loading posts…</p></div>
+        </section>
+        <aside class="feed-side" aria-label="About">
+            <div id="desk"></div>
+            <p class="side-note">Penwell is self-hosted and open source. <a href="https://github.com/IyinOlu-Dev/blog">See the code on GitHub</a></p>
+        </aside>
     </main>
-
-    <script src="app.js"></script>
-    <script>
-        // Load the main feed when the page DOM is ready
-        document.addEventListener("DOMContentLoaded", loadFeed);
-    </script>
 </body>
 </html>
