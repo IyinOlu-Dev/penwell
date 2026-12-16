@@ -1,11 +1,11 @@
 import os
 from typing import Literal
 
-from fastapi import FastAPI, Body, Response, status, HTTPException, Depends
+from fastapi import FastAPI, Body, Response, status, HTTPException, Depends, Query
 
 from uuid import UUID
 import time
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
@@ -31,7 +31,37 @@ app.add_middleware(
     allow_origins=origins,
     allow_methods=["*"],
     allow_headers=["*"],
+    expose_headers=["X-Has-More"],
 )
+
+
+def mark_liked(db: Session, posts, user):
+    """Set liked_by_me on each post, using one query for the whole list."""
+    if user is None or not posts:
+        return
+    liked_ids = set(db.scalars(
+        select(LikedModel.post_id).where(
+            LikedModel.user_id == user.id,
+            LikedModel.post_id.in_([post.id for post in posts]))
+    ))
+    for post in posts:
+        post.liked_by_me = post.id in liked_ids
+
+def published_page(db: Session, response: Response, user, order, limit: int, offset: int):
+    """One page of published posts. The X-Has-More header says if another page exists."""
+    limit = min(limit, 50)
+    posts = db.scalars(
+        select(PostModel)
+        .options(joinedload(PostModel.owner))
+        .where(PostModel.published == True)
+        .order_by(order, PostModel.id)
+        .offset(offset)
+        .limit(limit + 1)   # one extra, to see if there is a next page
+    ).all()
+    response.headers["X-Has-More"] = "true" if len(posts) > limit else "false"
+    posts = posts[:limit]
+    mark_liked(db, posts, user)
+    return posts
 
 
 @app.get("/health")
@@ -39,29 +69,22 @@ async def health():
     return {"status": "ok"}
 
 @app.get("/", response_model= list[PostHomeResponse])
-async def home_page(db: Session = Depends(get_db),
-              limit:  int= 10,
-              offset: int = 0):
-    limit = min(limit, 50)
-    post_query = select(PostModel).filter(PostModel.published==True).order_by(PostModel.created_at.desc(), PostModel.id).offset(offset).limit(limit)
-    posts = db.scalars(post_query).all()
-    return posts
+async def home_page(response: Response,
+              db: Session = Depends(get_db),
+              current_user: UserModel | None = Depends(get_optional_user),
+              limit: int = Query(10, ge=1),
+              offset: int = Query(0, ge=0)):
+    return published_page(db, response, current_user, PostModel.created_at.desc(), limit, offset)
 
 @app.get("/posts", response_model=list[PostResponse])
-async def get_posts(db: Session = Depends(get_db),
-                limit: int = 10,
-                offset: int = 0,
+async def get_posts(response: Response,
+                db: Session = Depends(get_db),
+                current_user: UserModel | None = Depends(get_optional_user),
+                limit: int = Query(10, ge=1),
+                offset: int = Query(0, ge=0),
                 sort: Literal["newest", "most_liked"] = "most_liked"):
-    limit = min(limit, 50)
     order= PostModel.likes.desc() if sort == "most_liked" else PostModel.created_at.desc()
-    return(
-        db.query(PostModel)
-        .filter(PostModel.published==True)
-        .order_by(order, PostModel.id)
-        .offset(offset)
-        .limit(limit)
-        .all()
-    )
+    return published_page(db, response, current_user, order, limit, offset)
     
 def can_view(post, user):
     return post.published or (user is not None and post.user_id == user.id)
@@ -72,9 +95,10 @@ async def get_single_post(id: UUID, db: Session = Depends(get_db),
     post = db.query(PostModel).filter(PostModel.id == id).first()
     if post is None or not can_view(post, current_user):
         raise HTTPException(status_code=404, detail="Post not found")
+    mark_liked(db, [post], current_user)
     return post
 
-@app.post("/posts", status_code=status.HTTP_201_CREATED)
+@app.post("/posts", status_code=status.HTTP_201_CREATED, response_model=PostResponse)
 async def create_post(post:PostCreate, 
                 db: Session = Depends(get_db),
                 current_user: UserModel= Depends(get_current_user)):
@@ -106,7 +130,7 @@ async def delete_post( id: UUID,
     db.commit()
     return(Response(status_code=status.HTTP_204_NO_CONTENT))
 
-@app.patch("/posts/{id}", status_code=status.HTTP_202_ACCEPTED)
+@app.patch("/posts/{id}", status_code=status.HTTP_202_ACCEPTED, response_model=PostResponse)
 async def update_post(id:UUID, 
                 post_update:PostPatch, 
                 db:Session = Depends(get_db),
@@ -126,9 +150,13 @@ async def update_post(id:UUID,
             detail= "Unauthorized Action"
         )
 
-    post_query.update(post_update.model_dump(exclude_unset = True), synchronize_session = "fetch")
-    db.commit()
-    return post_query.first()
+    changes = post_update.model_dump(exclude_unset = True)
+    if changes:
+        post_query.update(changes, synchronize_session = "fetch")
+        db.commit()
+    post = post_query.first()
+    mark_liked(db, [post], current_user)
+    return post
 
 @app.post("/post/{id}/like")
 async def like_post(id:UUID, 
@@ -217,6 +245,7 @@ async def get_user_posts_history(id: UUID,
             detail= "Unathorized Action"
         )
         
+    mark_liked(db, user.posts, current_user)
     return user
 
 @app.get("/user/me", response_model=UserResponse)

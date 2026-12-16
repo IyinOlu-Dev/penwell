@@ -18,6 +18,13 @@ class PostModel(Base):
     created_at: Mapped[datetime] = mapped_column(server_default=text("now()"))
     user_id: Mapped[UUID] = mapped_column(ForeignKey("user_table.id"), nullable =False, index=True)
     owner: Mapped["UserModel"] = relationship("UserModel", back_populates="posts")
+
+    # Not a column: set per request by mark_liked() in main.py
+    liked_by_me = False
+
+    @property
+    def author(self) -> str | None:
+        return self.owner.username
     
 class UserModel(Base):
     __tablename__ = "user_table"
@@ -27,7 +34,8 @@ class UserModel(Base):
     email: Mapped[str | None] = mapped_column( unique= True)
     password: Mapped[str] = mapped_column(nullable=False)
     created_at: Mapped[datetime] = mapped_column(server_default=text("now()"))
-    posts: Mapped[list["PostModel"]] = relationship("PostModel", back_populates="owner")
+    posts: Mapped[list["PostModel"]] = relationship(
+        "PostModel", back_populates="owner", order_by="PostModel.created_at.desc()")
     
 class LikedModel(Base):
     __tablename__ = "likes"    

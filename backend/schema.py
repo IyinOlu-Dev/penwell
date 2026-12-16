@@ -5,6 +5,20 @@ from decimal import Decimal
 from uuid import UUID
 
 
+WORDS_PER_MINUTE = 220
+SNIPPET_LENGTH = 160
+
+def reading_minutes(text: str) -> int:
+    return max(1, round(len(text.split()) / WORDS_PER_MINUTE))
+
+def make_snippet(text: str) -> str:
+    text = " ".join(text.split())
+    if len(text) <= SNIPPET_LENGTH:
+        return text
+    # Drop the last, possibly cut-off, word
+    return text[:SNIPPET_LENGTH].rsplit(" ", 1)[0] + "..."
+
+
 class PostCreate(BaseModel):
     title :str = Field(min_length=3, max_length=100)
     content: str = Field(min_length=10, max_length=50000)
@@ -16,25 +30,38 @@ class PostResponse(BaseModel):
     content: str
     published: bool
     likes: int = 0
+    liked_by_me: bool = False
     created_at: datetime
     user_id: UUID
+    author: str | None
+
+    @computed_field
+    @property
+    def read_minutes(self) -> int:
+        return reading_minutes(self.content)
     
     model_config= {"from_attributes": True}
         
 class PostHomeResponse(BaseModel):
     id: UUID
     user_id: UUID
+    author: str | None
     title:str 
     content: str = Field(exclude=True)
     created_at: datetime
     likes: int = 0
+    liked_by_me: bool = False
     
     @computed_field
     @property
     def snippet (self) -> str:
-        if self.content and len (self.content) > 30:
-            return f"{self.content[:30]}..."
-        return self.content or ""
+        return make_snippet(self.content)
+
+    @computed_field
+    @property
+    def read_minutes(self) -> int:
+        return reading_minutes(self.content)
+
     model_config= {"from_attributes": True}
     
 class PostPatch(BaseModel):
