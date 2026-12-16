@@ -40,3 +40,13 @@ sign-in redirect guard and that every `innerHTML` gets escaped markup.
 (closed loop with C workers, or open loop with Poisson arrivals).
 `tests/perf/bench.py` seeds a benchmark database, starts the server, runs the
 scenarios and works out percentiles, confidence intervals and the scalability fit.
+
+```bash
+python tests/perf/bench.py --out results/            # everything, about an hour
+python tests/perf/bench.py --out results/ --resume --sections sweep,stall   # just some sections
+```
+
+Sections: `endpoints`, `mixed`, `sweep`, `open`, `hol`, `timing`, `stall`, `size`.
+Each starts on a fresh server, and a server that has not answered `/health` within
+20 s of a run is restarted, so one freeze cannot spill into the next measurement.
+Results go to `results/summary.json`, with every request in `results/raw/`.

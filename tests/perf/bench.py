@@ -329,6 +329,9 @@ def cliffs_delta(a, b):
 
 # ---------------------------------------------------------------- experiments
 
+SECTIONS = ["endpoints", "mixed", "sweep", "open", "hol", "timing", "stall", "size"]
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default="bench-results")
@@ -336,14 +339,17 @@ def main():
     ap.add_argument("--workers", type=int, default=2)
     ap.add_argument("--users", type=int, default=200)
     ap.add_argument("--posts", type=int, default=5000)
+    ap.add_argument("--sections", default=",".join(SECTIONS), help="comma-separated: " + ",".join(SECTIONS))
+    ap.add_argument("--resume", action="store_true", help="keep sections already in summary.json")
     args = ap.parse_args()
+    sections = [x for x in args.sections.split(",") if x]
 
     out = Path(args.out)
     raw = out / "raw"
     raw.mkdir(parents=True, exist_ok=True)
     D = 4 if args.quick else 20      # seconds per measured run
     W = 1 if args.quick else 3       # warm-up seconds
-    C = 16                           # workers for the per-endpoint runs
+    C = 16                           # clients for the per-endpoint runs
     log = out / "server.log"
 
     loadgen = build_loadgen(out / "loadgen")
@@ -353,145 +359,184 @@ def main():
     sc = scenario_file(eng, scen)
     mixed_scenario(sc, out / "scenario_mixed.json")
 
-    report = {"environment": {
+    summary_path = out / "summary.json"
+    report = json.loads(summary_path.read_text()) if args.resume and summary_path.exists() else {}
+    report["environment"] = {
         "cpus": os.cpu_count(), "python": platform.python_version(), "platform": platform.platform(),
         "postgres": eng.connect().execute(text("SHOW server_version")).scalar(),
         "server": f"uvicorn backend.main:app --workers {args.workers}", "data": counts,
-        "duration_s": D, "warmup_s": W, "endpoint_workers": C,
+        "duration_s": D, "warmup_s": W, "endpoint_clients": C,
         "note": "load generator, app and Postgres share the same machine",
-    }, "endpoints": {}, "sweep": {}, "open_loop": {}}
+    }
+    for k in ("endpoints", "sweep", "open_loop"):
+        report.setdefault(k, {})
     print("seeded", counts, flush=True)
 
     def save():
-        (out / "summary.json").write_text(json.dumps(report, indent=2, default=float))
+        summary_path.write_text(json.dumps(report, indent=2, default=float))
 
-    srv = Server(args.workers, log)
+    state = {"srv": None}
+
+    def start(workers=args.workers):
+        """Each section starts on a fresh server."""
+        if state["srv"]:
+            state["srv"].stop()
+        state["srv"] = Server(workers, log)
+        return state["srv"]
+
+    def after_run():
+        """Seconds until /health answers again. A worker still frozen after 20 s is replaced,
+        so one stall cannot spill into the next measurement."""
+        rec = state["srv"].settle(limit=20)
+        restarted = not rec <= 5
+        if restarted:
+            start()
+        return {"recovery_s": rec, "server_restarted": restarted}
+
     try:
-        # 1. every endpoint on its own, closed loop with C workers
-        for r in sc["requests"]:
-            name = r["name"]
-            c = 4 if name in ("login", "register") else C
-            d = run_load(loadgen, srv.base, scen, raw / f"endpoint_{name}.csv", c=c, dur=D, warm=W, only=name)
-            report["endpoints"][name] = summarize(d, D, workers=c) | {"workers": c, "recovery_s": srv.settle()}
-            e = report["endpoints"][name]
-            print(f"{name:22s} n={e['requests']:6d} rps={e['throughput_rps']:7.1f} p1={e.get('p1', 0):7.2f} "
-                  f"p50={e.get('p50', 0):7.2f} p99={e.get('p99', 0):8.2f} err={e['errors']}", flush=True)
+        # 1. every endpoint on its own, closed loop with C clients
+        if "endpoints" in sections:
+            srv = start()
+            for r in sc["requests"]:
+                name = r["name"]
+                c = 4 if name in ("login", "register") else C
+                d = run_load(loadgen, state["srv"].base, scen, raw / f"endpoint_{name}.csv", c=c, dur=D, warm=W, only=name)
+                report["endpoints"][name] = summarize(d, D, workers=c) | {"workers": c} | after_run()
+                e = report["endpoints"][name]
+                print(f"{name:22s} n={e['requests']:6d} rps={e['throughput_rps']:7.1f} p1={e.get('p1', 0):7.2f} "
+                      f"p50={e.get('p50', 0):7.2f} p99={e.get('p99', 0):8.2f} err={e['errors']}", flush=True)
+            save()
 
-        save()
         # 2. realistic mix
-        d = run_load(loadgen, srv.base, out / "scenario_mixed.json", raw / "mixed.csv", c=32, dur=D * 2, warm=W)
-        report["mixed"] = summarize(d, D * 2, workers=32) | {"recovery_s": srv.settle()}
-        report["mixed_by_endpoint"] = {n: summarize({k: v[d["name"] == n] if isinstance(v, np.ndarray) else v
-                                                     for k, v in d.items()}, D * 2)
-                                       for n in sorted(set(d["name"]))}
+        if "mixed" in sections:
+            start()
+            d = run_load(loadgen, state["srv"].base, out / "scenario_mixed.json", raw / "mixed.csv", c=32, dur=D * 2, warm=W)
+            report["mixed"] = summarize(d, D * 2, workers=32) | after_run()
+            report["mixed_by_endpoint"] = {n: summarize({k: v[d["name"] == n] if isinstance(v, np.ndarray) else v
+                                                         for k, v in d.items()}, D * 2)
+                                           for n in sorted(set(d["name"]))}
+            save()
 
-        save()
         # 3. concurrency sweep -> Universal Scalability Law
-        for target in ("feed", "post_read"):
-            rows = []
-            for n in [1, 2, 4, 8, 12, 16, 24, 32, 64]:
-                d = run_load(loadgen, srv.base, scen, raw / f"sweep_{target}_c{n}.csv", c=n,
-                             dur=max(3, D // 2), warm=W, only=target)
-                s = summarize(d, max(3, D // 2), workers=n)
-                rows.append({"workers": n, **{k: s.get(k, float("nan")) for k in (
-                    "requests", "throughput_rps", "p1", "p50", "p99", "max", "mean", "errors", "over_10s",
-                    "littles_law_L")}, "recovery_s": srv.settle()})
-                print(f"sweep {target} c={n:3d} rps={s['throughput_rps']:7.1f} p50={s.get('p50', 0):7.2f} "
-                      f"p99={s.get('p99', 0):8.2f} max={s.get('max', 0):8.1f} recovery={rows[-1]['recovery_s']:.1f}s", flush=True)
-            # fit only the points where no worker stalled on the connection pool
-            ok = [r for r in rows if r["over_10s"] == 0 and r["requests"] > 0]
-            fit = fit_usl([r["workers"] for r in ok], [r["throughput_rps"] for r in ok]) if len(ok) >= 4 else None
-            report["sweep"][target] = {"points": rows, "usl": fit}
-            print("USL", target, fit, flush=True)
+        if "sweep" in sections:
+            for target in ("feed", "post_read"):
+                start()
+                rows = []
+                for n in [1, 2, 4, 8, 12, 16, 24, 32, 64]:
+                    d = run_load(loadgen, state["srv"].base, scen, raw / f"sweep_{target}_c{n}.csv", c=n,
+                                 dur=max(3, D // 2), warm=W, only=target)
+                    s = summarize(d, max(3, D // 2), workers=n)
+                    rows.append({"workers": n, **{k: s.get(k, float("nan")) for k in (
+                        "requests", "throughput_rps", "p1", "p50", "p99", "max", "mean", "errors", "over_10s",
+                        "littles_law_L")}, **after_run()})
+                    print(f"sweep {target} c={n:3d} n={s['requests']} rps={s['throughput_rps']:7.1f} "
+                          f"p50={s.get('p50', 0):7.2f} p99={s.get('p99', 0):8.2f} L={s.get('littles_law_L', 0):.1f} "
+                          f"recovery={rows[-1]['recovery_s']:.1f}s restarted={rows[-1]['server_restarted']}", flush=True)
+                # fit only the points where every client was being served (Little's Law L close to N)
+                ok = [r for r in rows if r["requests"] > 0 and r["over_10s"] == 0
+                      and abs(r["littles_law_L"] - r["workers"]) <= 0.1 * r["workers"] + 0.5]
+                fit = fit_usl([r["workers"] for r in ok], [r["throughput_rps"] for r in ok]) if len(ok) >= 4 else None
+                report["sweep"][target] = {"points": rows, "usl": fit, "usl_points": [r["workers"] for r in ok]}
+                print("USL", target, fit, flush=True)
+            save()
 
-        save()
-        # 4. open loop (Poisson arrivals) vs an M/G/c model fitted from the c=1 run
-        base1 = load_csv(raw / "sweep_feed_c1.csv")["lat"]
-        s_mean, s_cv2 = float(base1.mean()), float(base1.var() / base1.mean() ** 2)
-        x_max = max(r["throughput_rps"] for r in report["sweep"]["feed"]["points"] if r["over_10s"] == 0)
-        servers = args.workers
-        for frac in [0.25, 0.5, 0.75, 0.9, 1.1]:
-            lam = round(frac * x_max, 1)
-            d = run_load(loadgen, srv.base, scen, raw / f"open_feed_{int(frac * 100)}.csv", mode="open",
-                         rate=lam, dur=D, warm=W, only="feed", seed=7)
-            s = summarize(d, D)
-            # an effective number of parallel servers: capacity / single-request rate
-            c_eff = max(1, round(x_max * s_mean / 1000.0))
-            pred = mgc_mean_wait(lam, s_mean, s_cv2, c_eff)
-            rec = srv.settle()
-            report["open_loop"][f"{int(frac * 100)}%"] = {"recovery_s": rec,
-                "arrival_rate": lam, "utilisation": frac, **{k: s.get(k) for k in
-                ("requests", "throughput_rps", "p1", "p50", "p90", "p99", "p99.9", "max", "mean", "errors", "over_10s")},
-                "mgc_predicted_mean": pred, "c_eff": c_eff}
-            print(f"open {frac:.2f} lam={lam} mean={s.get('mean', 0):.2f} pred={pred:.2f} p99={s.get('p99', 0):.2f}", flush=True)
-        report["open_loop_model"] = {"service_mean_ms": s_mean, "service_cv2": s_cv2, "capacity_rps": x_max}
+        # 4. open loop (Poisson arrivals) vs an M/G/c model fitted from the single-client run
+        if "open" in sections:
+            start()
+            base1 = load_csv(raw / "sweep_feed_c1.csv")["lat"]
+            s_mean, s_cv2 = float(base1.mean()), float(base1.var() / base1.mean() ** 2)
+            pts = report["sweep"]["feed"]["points"]
+            x_max = max(r["throughput_rps"] for r in pts if r["workers"] in report["sweep"]["feed"].get(
+                "usl_points", [r["workers"] for r in pts]))
+            c_eff = max(1, round(x_max * s_mean / 1000.0))   # parallel servers implied by capacity x service time
+            for frac in [0.25, 0.5, 0.75, 0.9, 1.1]:
+                lam = round(frac * x_max, 1)
+                d = run_load(loadgen, state["srv"].base, scen, raw / f"open_feed_{int(frac * 100)}.csv", mode="open",
+                             rate=lam, dur=D, warm=W, only="feed", seed=7)
+                s = summarize(d, D)
+                pred = mgc_mean_wait(lam, s_mean, s_cv2, c_eff)
+                report["open_loop"][f"{int(frac * 100)}%"] = {
+                    "arrival_rate": lam, "utilisation": frac, **{k: s.get(k) for k in
+                    ("requests", "throughput_rps", "p1", "p50", "p90", "p99", "p99.9", "max", "mean", "errors",
+                     "over_10s")}, "mgc_predicted_mean": pred, "c_eff": c_eff, **after_run()}
+                print(f"open {frac:.2f} lam={lam} n={s['requests']} mean={s.get('mean', 0):.2f} pred={pred:.2f} "
+                      f"p99={s.get('p99', 0):.2f} err={s['errors']}", flush=True)
+            report["open_loop_model"] = {"service_mean_ms": s_mean, "service_cv2": s_cv2, "capacity_rps": x_max,
+                                         "c_eff": c_eff}
+            save()
 
-        save()
         # 5. head-of-line blocking: /health probes while logins (Argon2) run
-        hol = json.loads(scen.read_text())
-        hol["requests"] = [dict(r, weight=(1 if r["name"] == "login" else 9)) for r in hol["requests"]
-                           if r["name"] in ("login", "health")]
-        (out / "scenario_hol.json").write_text(json.dumps(hol))
-        d = run_load(loadgen, srv.base, out / "scenario_hol.json", raw / "hol.csv", c=8, dur=D, warm=W)
-        health = {k: v[d["name"] == "health"] if isinstance(v, np.ndarray) else v for k, v in d.items()}
-        report["head_of_line"] = {"health_alone": report["endpoints"]["health"],
-                                  "health_with_logins": summarize(health, D)}
-        srv.settle()
+        if "hol" in sections:
+            start()
+            hol = json.loads(scen.read_text())
+            hol["requests"] = [dict(r, weight=(1 if r["name"] == "login" else 9)) for r in hol["requests"]
+                               if r["name"] in ("login", "health")]
+            (out / "scenario_hol.json").write_text(json.dumps(hol))
+            d = run_load(loadgen, state["srv"].base, out / "scenario_hol.json", raw / "hol.csv", c=8, dur=D, warm=W)
+            pick = lambda n: {k: v[d["name"] == n] if isinstance(v, np.ndarray) else v for k, v in d.items()}
+            report["head_of_line"] = {"health_alone": report["endpoints"].get("health"),
+                                      "health_with_logins": summarize(pick("health"), D),
+                                      "logins": summarize(pick("login"), D)}
+            after_run()
+            print("hol", {k: report["head_of_line"]["health_with_logins"].get(k) for k in ("p50", "p99", "max")}, flush=True)
+            save()
 
-        save()
         # 6. login timing side channel
-        import httpx
-        real_user = sc["users"][0]["username"]
-        real, fake = [], []
-        with httpx.Client(base_url=srv.base, timeout=30) as cl:
-            for i in range(30):
-                cl.post("/login", json={"identifier": real_user, "password": "nope"})
-            for i in range(150 if args.quick else 500):
-                for ident, bucket in ((real_user, real), (f"no_such_user_{i}", fake)):
-                    t = time.perf_counter()
-                    cl.post("/login", json={"identifier": ident, "password": "wrong-password"})
-                    bucket.append((time.perf_counter() - t) * 1000)
-        u, p = stats.mannwhitneyu(real, fake, alternative="two-sided")
-        diff = np.array(real)[:, None] - np.array(fake)[None, :]
-        rng = np.random.default_rng(3)
-        boots = [np.median(rng.choice(real, len(real))) - np.median(rng.choice(fake, len(fake))) for _ in range(2000)]
-        report["timing_side_channel"] = {
-            "n_each": len(real), "median_existing_ms": float(np.median(real)), "median_missing_ms": float(np.median(fake)),
-            "ratio": float(np.median(real) / np.median(fake)), "mann_whitney_u": float(u), "p_value": float(p),
-            "cliffs_delta": cliffs_delta(real, fake),
-            "median_diff_ci95_ms": (float(np.percentile(boots, 2.5)), float(np.percentile(boots, 97.5))),
-            "classifier_accuracy_threshold": float(max(
-                ((np.array(real) > t).sum() + (np.array(fake) <= t).sum()) / (2 * len(real))
-                for t in np.percentile(real + fake, np.linspace(1, 99, 99))))}
-        print("timing", report["timing_side_channel"], flush=True)
+        if "timing" in sections:
+            start()
+            import httpx
+            real_user = sc["users"][0]["username"]
+            real, fake = [], []
+            with httpx.Client(base_url=state["srv"].base, timeout=30) as cl:
+                for i in range(30):
+                    cl.post("/login", json={"identifier": real_user, "password": "nope"})
+                for i in range(150 if args.quick else 500):
+                    for ident, bucket in ((real_user, real), (f"no_such_user_{i}", fake)):
+                        t = time.perf_counter()
+                        cl.post("/login", json={"identifier": ident, "password": "wrong-password"})
+                        bucket.append((time.perf_counter() - t) * 1000)
+            u, p = stats.mannwhitneyu(real, fake, alternative="two-sided")
+            rng = np.random.default_rng(3)
+            boots = [np.median(rng.choice(real, len(real))) - np.median(rng.choice(fake, len(fake))) for _ in range(2000)]
+            ra, fa = np.array(real), np.array(fake)
+            report["timing_side_channel"] = {
+                "n_each": len(real), "median_existing_ms": float(np.median(ra)), "median_missing_ms": float(np.median(fa)),
+                "p1_existing_ms": float(np.percentile(ra, 1)), "p99_missing_ms": float(np.percentile(fa, 99)),
+                "ratio": float(np.median(ra) / np.median(fa)), "mann_whitney_u": float(u), "p_value": float(p),
+                "cliffs_delta": cliffs_delta(real, fake),
+                "median_diff_ci95_ms": (float(np.percentile(boots, 2.5)), float(np.percentile(boots, 97.5))),
+                "classifier_accuracy_threshold": float(max(
+                    ((ra > t).sum() + (fa <= t).sum()) / (2 * len(real))
+                    for t in np.percentile(real + fake, np.linspace(1, 99, 99))))}
+            np.savetxt(raw / "timing_existing_ms.txt", ra)
+            np.savetxt(raw / "timing_missing_ms.txt", fa)
+            print("timing", report["timing_side_channel"], flush=True)
+            save()
     finally:
-        srv.stop()
-
-    save()
+        if state["srv"]:
+            state["srv"].stop()
 
     # 7. connection-pool stall: one worker, rising concurrency. SQLAlchemy's default pool holds
     #    5 + 10 overflow = 15 connections; the endpoints are `async def` but call the database
     #    synchronously, so past 15 requests in flight the event loop can block on the pool.
-    seed(eng, args.users, args.posts)
-    scenario_file(eng, scen)
-    stall_rows = []
-    for c in [8, 14, 15, 16, 20, 32]:
-        srv = Server(1, log)
-        try:
-            d = run_load(loadgen, srv.base, scen, raw / f"stall_c{c}.csv", c=c, dur=5, warm=0, only="feed")
-            s = summarize(d, 5)
-            stall_rows.append({"workers": c, "requests": s["requests"], "errors": s["errors"],
-                               "p50": s.get("p50"), "p99": s.get("p99"), "max": s.get("max"),
-                               "over_10s": s.get("over_10s", 0), "recovery_s": srv.settle()})
-            print("stall", stall_rows[-1], flush=True)
-        finally:
-            srv.stop()
-    report["pool_stall"] = stall_rows
+    if "stall" in sections:
+        stall_rows = []
+        for c in [8, 12, 14, 15, 16, 20, 32]:
+            srv = Server(1, log)
+            try:
+                d = run_load(loadgen, srv.base, scen, raw / f"stall_c{c}.csv", c=c, dur=5, warm=0, only="feed")
+                s = summarize(d, 5)
+                stall_rows.append({"workers": c, "requests": s["requests"], "errors": s["errors"],
+                                   "p50": s.get("p50"), "p99": s.get("p99"), "max": s.get("max"),
+                                   "over_10s": s.get("over_10s", 0), "recovery_s": srv.settle(limit=60)})
+                print("stall", stall_rows[-1], flush=True)
+            finally:
+                srv.stop()
+        report["pool_stall"] = stall_rows
+        save()
 
-    save()
-
-    # 8. feed latency vs data size (single worker, c=1)
-    if not args.quick:
+    # 8. latency vs data size (single worker, one client)
+    if "size" in sections and not args.quick:
         size_rows = []
         for n_posts in [1000, 5000, 20000, 50000]:
             seed(eng, args.users, n_posts, like_prob=0.002)
@@ -511,16 +556,17 @@ def main():
         for target in ("feed", "posts_most_liked", "post_read"):
             pts = [(r["posts"], r["p50"]) for r in size_rows if r["endpoint"] == target]
             lr = stats.linregress([p for p, _ in pts], [y for _, y in pts])
-            fits[target] = {"slope_ms_per_1k_posts": lr.slope * 1000, "intercept_ms": lr.intercept, "r2": lr.rvalue ** 2,
-                            "p_value": lr.pvalue}
+            fits[target] = {"slope_ms_per_1k_posts": lr.slope * 1000, "intercept_ms": lr.intercept,
+                            "r2": lr.rvalue ** 2, "p_value": lr.pvalue}
         with eng.connect() as c:
             plan = "\n".join(r[0] for r in c.execute(text(
                 "EXPLAIN ANALYZE SELECT * FROM post_table WHERE published = true "
                 "ORDER BY created_at DESC, id LIMIT 11 OFFSET 0")))
         report["data_size"] = {"points": size_rows, "fits": fits, "feed_query_plan": plan}
+        save()
 
-    (out / "summary.json").write_text(json.dumps(report, indent=2, default=float))
-    print("wrote", out / "summary.json")
+    save()
+    print("wrote", summary_path)
 
 
 if __name__ == "__main__":
