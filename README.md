@@ -36,13 +36,17 @@ A full-stack blogging platform with a FastAPI backend, PostgreSQL database, and 
 | Method | Endpoint | Description | Auth required |
 |--------|----------|-------------|----------------|
 | GET | `/` | Paginated home feed with post previews | No |
-| GET | `/posts` | List published posts | No |
+| GET | `/posts` | List published posts; `sort` is `most_liked` (default) or `newest` | No |
 | GET | `/posts/{id}` | Get a single post | No |
 | POST | `/posts` | Create a new post | Yes |
 | PATCH | `/posts/{id}` | Update a post | Yes |
 | DELETE | `/posts/{id}` | Delete a post | Yes |
-| POST | `/users` | Register a new user | No |
+| POST | `/post/{id}/like` | Like a post, or remove your like | Yes |
+| POST | `/new_user` | Register a new user | No |
 | POST | `/login` | Log in and receive a JWT | No |
+| GET | `/user/me` | Get your own profile | Yes |
+| GET | `/user/posts/{id}` | List your own posts, drafts included; `id` is your user id | Yes |
+| GET | `/health` | Check that the API is up | No |
 
 **Data model**
 
@@ -69,10 +73,10 @@ DATABASE_URL=postgresql://user:password@localhost:5432/blog_db
 SECRET_KEY=your-secret-key
 ALGORITHM=HS256
 ACCESS_TOKEN_EXPIRE_MINUTES=30
-CORS_ORIGINS=your-frontend-origin
+CORS_ORIGINS=http://localhost:5500,http://127.0.0.1:5500
 ```
 
-`CORS_ORIGINS` is a comma-separated list of the frontend origins allowed to call the API. If it isn't set, the API only accepts the production site.
+`CORS_ORIGINS` is a comma-separated list of the frontend origins allowed to call the API. `localhost` and `127.0.0.1` count as different origins, so the example lists both. If it isn't set, the API only accepts the production site.
 
 
 
@@ -88,7 +92,15 @@ alembic upgrade head
 uvicorn backend.main:app --reload
 ```
 
-The API will be available at `http://localhost:8000`. Open `frontend/index.html` in a browser (or serve it with a simple static server) to use the UI.
+The API will be available at `http://localhost:8000`.
+
+**Serve the frontend**, in a second terminal:
+
+```bash
+python -m http.server 5500 --directory frontend
+```
+
+Then open `http://localhost:5500`. Opening `frontend/index.html` directly as a file does not work, because the page then looks for the API at `/api`. If you use another port, change `CORS_ORIGINS` to match.
 
 ## Project structure
 
@@ -106,8 +118,15 @@ penwell/
 │   ├── index.html        # Home feed
 │   ├── auth.html         # Login / register
 │   ├── post.html         # Single post view
-│   ├── create-post.html    # New post form
-│   └── app.js           # Frontend logic
+│   ├── posts.html        # The signed-in user's own posts
+│   ├── create-post.html    # Write or edit a post
+│   ├── style.css         # Styles for every page
+│   ├── app.js           # Shared: API calls, sign-in state, header
+│   ├── feed.js          # index.html
+│   ├── auth.js          # auth.html
+│   ├── post.js          # post.html
+│   ├── desk.js          # posts.html
+│   └── editor.js         # create-post.html
 └── requirements.txt
 ```
 
