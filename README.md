@@ -72,7 +72,7 @@ ACCESS_TOKEN_EXPIRE_MINUTES=30
 CORS_ORIGINS=your-frontend-origin
 ```
 
-`CORS_ORIGINS` is a comma-separated list of the frontend origins allowed to call the API. If it isn't set, the API only accepts the production site.
+`CORS_ORIGINS` is a comma-separated list of the frontend origins allowed to call the API. Whitespace around entries and empty entries are ignored. If it isn't set, the API only accepts the production site.
 
 
 

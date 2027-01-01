@@ -22,8 +22,11 @@ app = FastAPI()
 
 from fastapi.middleware.cors import CORSMiddleware
 
-origins = os.getenv ( "CORS_ORIGINS",
-                     "https://penwell.olucodes.com").split(",")
+origins = [
+    origin
+    for item in os.getenv("CORS_ORIGINS", "https://penwell.olucodes.com").split(",")
+    if (origin := item.strip())
+]
 
 
 app.add_middleware(
